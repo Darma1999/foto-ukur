@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Pasang dependensi
+        run: npm install
+      - name: Buat proyek Android
+        run: |
+          npx cap add android
+          npx cap sync android
+      - name: Logo, splash, izin, versi
+        run: bash scripts/android-setup.sh
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Beri nama APK
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/FotoUkur-v${VER}.apk"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FotoUkur-v${{ env.VER }}
+          path: out/*.apk
+      - name: Rilis
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}-build${{ github.run_number }}
+          name: Foto Ukur v${{ env.VER }} (build ${{ github.run_number }})
+          body: APK Foto Ukur versi ${{ env.VER }}. Unduh file .apk di bawah lalu pasang di HP Android.
+          files: out/*.apk
+          make_latest: true

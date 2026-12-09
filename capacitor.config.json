@@ -1,0 +1,8 @@
+{
+  "appId": "com.darma.fotoukur",
+  "appName": "Foto Ukur",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
