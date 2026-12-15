@@ -70,6 +70,15 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .fld{display:flex;flex:1;min-width:190px}
 .fld input{flex:1;min-width:0;border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;padding:10px 12px;background:var(--bg);min-height:44px;font-variant-numeric:tabular-nums}
 .fld select{border:1px solid var(--line);border-radius:0 12px 12px 0;padding:10px 8px;background:var(--bg);min-height:44px}
+.calibtype{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg);margin-bottom:10px}
+.calibtype button{border:0;background:transparent;border-radius:9px;padding:7px 6px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;min-height:40px;line-height:1.25}
+.calibtype button small{display:block;font-size:11px;font-weight:500}
+.calibtype button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.presets{display:flex;gap:6px;flex-wrap:wrap;width:100%}
+.dims{display:flex;flex:1;min-width:220px;align-items:center;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+.dims input{flex:1;min-width:0;border:0;background:transparent;padding:10px 12px;min-height:44px;font-variant-numeric:tabular-nums}
+.dims span{color:var(--muted);font-weight:700}
+.dims select{border:0;border-left:1px solid var(--line);background:transparent;padding:10px 8px;min-height:44px}
 .res h2,.scan h2{font:700 15px/1.2 var(--fd);margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .list{display:flex;flex-direction:column;gap:8px}
 .it{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
@@ -93,6 +102,10 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke
     <button type="button" data-mode="area" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M5 7l9-3 5 8-4 8-10-2z"/></svg>Luas</button>
   </div>
   <section class="card" aria-live="polite">
+    <div class="calibtype" id="calibType" role="group" aria-label="Jenis benda acuan" hidden>
+      <button type="button" data-ct="line" aria-pressed="true">Garis 2 titik<small>foto tegak lurus</small></button>
+      <button type="button" data-ct="rect" aria-pressed="false">Persegi 4 sudut<small>foto miring dikoreksi</small></button>
+    </div>
     <p class="hint" id="hint"></p>
     <div class="calibrow" id="calibRow">
       <div class="fld">
@@ -100,6 +113,21 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke
         <select id="unit" aria-label="Satuan"><option>cm</option><option>m</option><option>mm</option></select>
       </div>
       <button class="btn pri" id="applyCal" type="button">Terapkan skala</button>
+    </div>
+    <div class="calibrow" id="rectRow" hidden>
+      <div class="presets">
+        <button class="btn sm" type="button" data-pre="21,29.7,cm">A4</button>
+        <button class="btn sm" type="button" data-pre="21.5,33,cm">F4</button>
+        <button class="btn sm" type="button" data-pre="8.56,5.398,cm">Kartu ATM/KTP</button>
+      </div>
+      <div class="dims">
+        <input id="rectW" inputmode="decimal" aria-label="Lebar asli benda acuan" value="21">
+        <span aria-hidden="true">×</span>
+        <input id="rectH" inputmode="decimal" aria-label="Panjang asli benda acuan" value="29.7">
+        <select id="rectUnit" aria-label="Satuan"><option>cm</option><option>m</option><option>mm</option></select>
+      </div>
+      <button class="btn" id="swapSide" type="button">Tukar sisi</button>
+      <button class="btn pri" id="applyRect" type="button">Terapkan skala</button>
     </div>
     <div class="calibrow" id="areaRow" hidden><button class="btn pri grow" id="finishArea" type="button">Selesaikan area</button></div>
   </section>
@@ -119,7 +147,7 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke
     <h2><span>Hasil ukur</span><button class="btn sm" id="copyBtn" type="button">Salin</button></h2>
     <div class="list" id="list"></div>
   </section>
-  <p class="tiny">Supaya akurat, ambil foto tegak lurus dari atas dan taruh benda acuan sebidang dengan yang diukur. Foto miring membuat hasil meleset. Seret titik untuk menyetel, cubit untuk zoom.</p>
+  <p class="tiny">Taruh benda acuan sebidang dengan yang diukur (lantai, meja, atau dinding yang sama). Kalau foto diambil miring, pakai <b>Kalibrasi → Persegi 4 sudut</b> dengan benda persegi panjang seperti kertas A4 supaya perspektif dikoreksi. Benda yang menonjol dari bidang itu tetap tidak akurat. Seret titik untuk menyetel, cubit untuk zoom.</p>
 </main>
 
 <!-- ================= SCAN ================= -->
@@ -252,7 +280,9 @@ function canvasJpeg(c,q){return new Promise(function(res){c.toBlob(function(b){b
 /* ================================================================ UKUR */
 var cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
 var W=300,H=300,dpr=1;
-var S={img:null,iw:0,ih:0,s:1,tx:0,ty:0,minS:.1,mode:'calib',calib:{pts:[],real:null,unit:'cm'},items:[],loupe:null};
+/* calib.type: 'line' = 2 titik (skala tetap), 'rect' = 4 sudut persegi panjang (homografi, koreksi perspektif) */
+function newCalib(type,unit){return{type:type||'line',pts:[],real:null,unit:unit||'cm',rw:null,rh:null,swap:false}}
+var S={img:null,iw:0,ih:0,s:1,tx:0,ty:0,minS:.1,mode:'calib',calib:newCalib('line'),items:[],loupe:null};
 
 function makeSample(){
   var c=mk(800,1000),g=c.getContext('2d');
@@ -267,16 +297,44 @@ function makeSample(){
 }
 function loadSample(){
   var c=makeSample();S.img=c;S.iw=c.width;S.ih=c.height;
-  S.calib={pts:[{x:190,y:160},{x:610,y:160}],real:21,unit:'cm'};
+  S.calib=newCalib('line','cm');S.calib.pts=[{x:190,y:160},{x:610,y:160}];S.calib.real=21;
   S.items=[{type:'len',pts:[{x:250,y:300},{x:550,y:300}],done:true},{type:'area',pts:[{x:250,y:300},{x:550,y:300},{x:550,y:480},{x:250,y:480}],done:true}];
 }
-function scale(){var c=S.calib;return(c.real&&c.pts.length===2)?c.real/dist(c.pts[0],c.pts[1]):null}
+function scale(){var c=S.calib;return(c.type==='line'&&c.real&&c.pts.length===2)?c.real/dist(c.pts[0],c.pts[1]):null}
 function area(p){var a=0;for(var i=0;i<p.length;i++){var q=p[(i+1)%p.length];a+=p[i].x*q.y-q.x*p[i].y}return Math.abs(a)/2}
 function perim(p){var d=0;for(var i=0;i<p.length;i++)d+=dist(p[i],p[(i+1)%p.length]);return d}
-function lenStr(px){var k=scale();return k?nf(px*k)+' '+S.calib.unit:nf(Math.round(px))+' px'}
-function lenAlt(px){var k=scale(),u=S.calib.unit;if(!k)return'Belum dikalibrasi';var v=px*k;return u==='cm'?nf(v/100)+' m':u==='mm'?nf(v/10)+' cm':nf(v*100)+' cm'}
-function areaStr(a){var k=scale();return k?nf(a*k*k)+' '+S.calib.unit+'²':nf(Math.round(a))+' px²'}
-function areaAlt(a){var k=scale(),u=S.calib.unit;if(!k)return'Belum dikalibrasi';var v=a*k*k;return u==='cm'?nf(v/1e4)+' m²':u==='mm'?nf(v/100)+' cm²':nf(v*1e4)+' cm²'}
+
+/* --- koreksi perspektif: 4 sudut persegi panjang -> bidang nyata --- */
+function quadOK(q){var sg=0;for(var i=0;i<4;i++){var a=q[i],b=q[(i+1)%4],c=q[(i+2)%4],cr=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);
+  if(Math.abs(cr)<1e-6)return false;if(!sg)sg=Math.sign(cr);else if(Math.sign(cr)!==sg)return false}return true}
+/* Sisi asli yang lebih panjang dipasangkan ke pasangan sisi foto yang lebih panjang; "Tukar sisi" membalik. */
+function rectDims(q){
+  var c=S.calib,eh=(dist(q[0],q[1])+dist(q[3],q[2]))/2,ev=(dist(q[1],q[2])+dist(q[0],q[3]))/2,w,h;
+  if((eh>=ev)===(c.rw>=c.rh)){w=c.rw;h=c.rh}else{w=c.rh;h=c.rw}
+  return c.swap?{w:h,h:w}:{w:w,h:h};
+}
+function plane(){
+  var c=S.calib;if(c.type!=='rect'||c.pts.length!==4||!(c.rw>0&&c.rh>0))return null;
+  var q=orderQuad(c.pts);if(!quadOK(q))return null;var d=rectDims(q);
+  var Hm=homog(q,[{x:0,y:0},{x:d.w,y:0},{x:d.w,y:d.h},{x:0,y:d.h}]);if(!Hm)return null;
+  var cx=0,cy=0;q.forEach(function(p){cx+=p.x/4;cy+=p.y/4});
+  return{H:Hm,s0:Math.sign(Hm[6]*cx+Hm[7]*cy+1),q:q,w:d.w,h:d.h};
+}
+/* titik foto -> koordinat bidang (satuan asli); null bila di balik garis cakrawala bidang */
+function proj(Pl,p){var M=Pl.H,den=M[6]*p.x+M[7]*p.y+1;if(Math.abs(den)<1e-9||Math.sign(den)!==Pl.s0)return null;
+  return{x:(M[0]*p.x+M[1]*p.y+M[2])/den,y:(M[3]*p.x+M[4]*p.y+M[5])/den}}
+function calOK(){return S.calib.type==='rect'?!!plane():!!scale()}
+/* hasil dalam satuan kalibrasi; px bila belum dikalibrasi; NaN bila di luar bidang */
+function mLen(a,b){var Pl=plane();if(Pl){var p=proj(Pl,a),q=proj(Pl,b);return p&&q?dist(p,q):NaN}var k=scale();return dist(a,b)*(k||1)}
+function mPoly(pts){
+  var Pl=plane();if(Pl){var r=pts.map(function(p){return proj(Pl,p)});if(r.some(function(p){return!p}))return{a:NaN,p:NaN};return{a:area(r),p:perim(r)}}
+  var k=scale()||1;return{a:area(pts)*k*k,p:perim(pts)*k};
+}
+function lenStr(v){if(isNaN(v))return'Di luar bidang';return calOK()?nf(v)+' '+S.calib.unit:nf(Math.round(v))+' px'}
+function lenAlt(v){var u=S.calib.unit;if(!calOK())return'Belum dikalibrasi';if(isNaN(v))return'Titik melewati cakrawala bidang acuan';return u==='cm'?nf(v/100)+' m':u==='mm'?nf(v/10)+' cm':nf(v*100)+' cm'}
+function areaStr(v){if(isNaN(v))return'Di luar bidang';return calOK()?nf(v)+' '+S.calib.unit+'²':nf(Math.round(v))+' px²'}
+function areaAlt(v){var u=S.calib.unit;if(!calOK())return'Belum dikalibrasi';if(isNaN(v))return'Titik melewati cakrawala bidang acuan';return u==='cm'?nf(v/1e4)+' m²':u==='mm'?nf(v/100)+' cm²':nf(v*1e4)+' cm²'}
+function calibLabel(){var c=S.calib,Pl=plane();return Pl?nf(Pl.w)+' × '+nf(Pl.h)+' '+c.unit:nf(c.real)+' '+c.unit}
 
 /* gambar ke view V={g,W,H,s,tx,ty,U} */
 function sp(V,p){return[p.x*V.s+V.tx,p.y*V.s+V.ty]}
@@ -309,10 +367,18 @@ function paint(V,bg){
   var g=V.g;
   if(bg){g.fillStyle=bg;g.fillRect(0,0,V.W,V.H)}
   if(S.img){g.imageSmoothingQuality='high';g.drawImage(S.img,V.tx,V.ty,S.iw*V.s,S.ih*V.s)}
-  var cc=S.calib;shape(V,cc.pts,col('--cal'),false,cc.pts.length===2?(cc.real?nf(cc.real)+' '+cc.unit+' (acuan)':'Acuan'):null);
+  var cc=S.calib,cal=col('--cal');
+  if(cc.type==='rect'){
+    var Pl=plane(),q=cc.pts.length===4?orderQuad(cc.pts):cc.pts;
+    shape(V,q,cal,cc.pts.length===4,cc.pts.length===4&&!Pl?'Acuan 4 sudut':null);
+    if(Pl){/* label tiap sisi supaya terlihat sisi mana yang lebar/panjang */
+      var m01=sp(V,{x:(q[0].x+q[1].x)/2,y:(q[0].y+q[1].y)/2}),m12=sp(V,{x:(q[1].x+q[2].x)/2,y:(q[1].y+q[2].y)/2});
+      pill(V,nf(Pl.w)+' '+cc.unit,m01[0],m01[1],cal);pill(V,nf(Pl.h)+' '+cc.unit,m12[0],m12[1],cal);
+    }
+  }else shape(V,cc.pts,cal,false,cc.pts.length===2?(cc.real?nf(cc.real)+' '+cc.unit+' (acuan)':'Acuan'):null);
   S.items.forEach(function(it){
-    if(it.type==='len')shape(V,it.pts,col('--len'),false,it.pts.length===2?lenStr(dist(it.pts[0],it.pts[1])):null);
-    else shape(V,it.pts,col('--area'),it.done||it.pts.length>2,it.pts.length>=3?areaStr(area(it.pts)):null);
+    if(it.type==='len')shape(V,it.pts,col('--len'),false,it.pts.length===2?lenStr(mLen(it.pts[0],it.pts[1])):null);
+    else shape(V,it.pts,col('--area'),it.done||it.pts.length>2,it.pts.length>=3?areaStr(mPoly(it.pts).a):null);
   });
 }
 function draw(){
@@ -344,7 +410,7 @@ function hit(x,y){var best=null,bd=26;allPts().forEach(function(p){var d=Math.hy
 function active(type){var it=S.items[S.items.length-1];return(it&&it.type===type&&!it.done)?it:null}
 function addPoint(ix,iy){
   if(ix<0||iy<0||ix>S.iw||iy>S.ih)return;var p={x:ix,y:iy};
-  if(S.mode==='calib'){if(S.calib.pts.length>=2){S.calib.pts=[];S.calib.real=null}S.calib.pts.push(p)}
+  if(S.mode==='calib'){var c=S.calib;if(c.pts.length>=(c.type==='rect'?4:2)){S.calib=c=newCalib(c.type,c.unit)}c.pts.push(p)}
   else if(S.mode==='len'){var it=active('len');if(!it){it={type:'len',pts:[],done:false};S.items.push(it)}it.pts.push(p);if(it.pts.length===2)it.done=true}
   else if(S.mode==='area'){var a=active('area');if(!a){a={type:'area',pts:[],done:false};S.items.push(a)}a.pts.push(p)}
   render();draw();
@@ -395,22 +461,30 @@ cv.addEventListener('wheel',function(e){e.preventDefault();var p=loc(e,cv);zoomA
 
 var TRASH='<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 function render(light){
-  var m=S.mode,hint='',cp=S.calib.pts.length,k=scale();
+  var m=S.mode,hint='',cp=S.calib.pts.length,rect=S.calib.type==='rect',k=calOK();
   if(m==='pan')hint='<b>Geser:</b> seret foto untuk menggeser, cubit dengan dua jari untuk zoom.';
+  else if(m==='calib'&&rect)hint=cp<4?'<b>Langkah 1:</b> ketuk keempat sudut benda persegi panjang yang ukurannya kamu tahu (kertas A4, kartu, ubin). Titik ke-'+(cp+1)+' dari 4.':(k?'<b>Koreksi perspektif aktif.</b> Seret sudut bila perlu. Kalau label lebar dan panjang tertukar, ketuk Tukar sisi.':'<b>Langkah 2:</b> isi lebar dan panjang asli benda, lalu ketuk Terapkan skala.');
   else if(m==='calib')hint=cp<2?'<b>Langkah 1:</b> ketuk dua ujung benda yang ukurannya kamu tahu (kertas, penggaris, kartu). Titik ke-'+(cp+1)+' dari 2.':'<b>Langkah 2:</b> isi panjang asli antara dua titik merah, lalu ketuk Terapkan skala.';
   else if(m==='len')hint=!k?'Skala belum ada. Buka <b>Kalibrasi</b> dulu supaya hasil dalam cm atau m.':'<b>Panjang:</b> ketuk titik awal lalu titik akhir. Seret titik untuk menyetel.'+(active('len')?' Tinggal titik akhir.':'');
   else{var b=active('area');hint=!k?'Skala belum ada. Buka <b>Kalibrasi</b> dulu supaya hasil dalam cm² atau m².':'<b>Luas:</b> ketuk tiap sudut bidang. '+(b?(b.pts.length<3?'Butuh minimal 3 titik.':'Ketuk titik pertama atau tombol di bawah untuk menutup.'):'Mulai dari sudut mana saja.')}
   $('hint').innerHTML=hint;
-  $('calibRow').hidden=!(m==='calib'&&cp===2);
+  $('calibType').hidden=m!=='calib';
+  document.querySelectorAll('#calibType button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.ct===S.calib.type?'true':'false')});
+  $('calibRow').hidden=!(m==='calib'&&!rect&&cp===2);
+  $('rectRow').hidden=!(m==='calib'&&rect&&cp===4);
   var ar=active('area');$('areaRow').hidden=!(m==='area'&&ar&&ar.pts.length>=3);
   if(light)return;
-  var h='',ln=0,ac=0;
-  h+='<div class="it"><i style="background:var(--cal)"></i><div class="t"><small>Skala acuan</small>'+(k?'<strong>'+nf(S.calib.real)+' '+S.calib.unit+'</strong><span>1 px = '+nf(k)+' '+S.calib.unit+'</span>':'<strong>Belum ada</strong><span>Kalibrasi dulu dengan benda yang ukurannya diketahui.</span>')+'</div></div>';
+  var h='',ln=0,ac=0,calTxt;
+  if(k&&rect)calTxt='<strong>'+calibLabel()+'</strong><span>Persegi 4 sudut · koreksi perspektif aktif</span>';
+  else if(k)calTxt='<strong>'+calibLabel()+'</strong><span>1 px = '+nf(scale())+' '+S.calib.unit+'</span>';
+  else if(rect&&cp===4&&S.calib.rw)calTxt='<strong>Sudut tidak valid</strong><span>Empat titik harus membentuk segi empat. Setel ulang titiknya.</span>';
+  else calTxt='<strong>Belum ada</strong><span>Kalibrasi dulu dengan benda yang ukurannya diketahui.</span>';
+  h+='<div class="it"><i style="background:var(--cal)"></i><div class="t"><small>Skala acuan</small>'+calTxt+'</div></div>';
   S.items.forEach(function(it,i){
-    if(it.type==='len'&&it.pts.length===2){ln++;var px=dist(it.pts[0],it.pts[1]);
-      h+='<div class="it"><i style="background:var(--len)"></i><div class="t"><small>Panjang '+ln+'</small><strong>'+lenStr(px)+'</strong><span>'+lenAlt(px)+'</span></div><button class="del" type="button" data-del="'+i+'" aria-label="Hapus Panjang '+ln+'">'+TRASH+'</button></div>'}
-    else if(it.type==='area'&&it.done&&it.pts.length>=3){ac++;var a2=area(it.pts);
-      h+='<div class="it"><i style="background:var(--area)"></i><div class="t"><small>Luas '+ac+'</small><strong>'+areaStr(a2)+'</strong><span>'+areaAlt(a2)+' · keliling '+lenStr(perim(it.pts))+'</span></div><button class="del" type="button" data-del="'+i+'" aria-label="Hapus Luas '+ac+'">'+TRASH+'</button></div>'}
+    if(it.type==='len'&&it.pts.length===2){ln++;var v=mLen(it.pts[0],it.pts[1]);
+      h+='<div class="it"><i style="background:var(--len)"></i><div class="t"><small>Panjang '+ln+'</small><strong>'+lenStr(v)+'</strong><span>'+lenAlt(v)+'</span></div><button class="del" type="button" data-del="'+i+'" aria-label="Hapus Panjang '+ln+'">'+TRASH+'</button></div>'}
+    else if(it.type==='area'&&it.done&&it.pts.length>=3){ac++;var r=mPoly(it.pts);
+      h+='<div class="it"><i style="background:var(--area)"></i><div class="t"><small>Luas '+ac+'</small><strong>'+areaStr(r.a)+'</strong><span>'+areaAlt(r.a)+' · keliling '+lenStr(r.p)+'</span></div><button class="del" type="button" data-del="'+i+'" aria-label="Hapus Luas '+ac+'">'+TRASH+'</button></div>'}
   });
   if(!ln&&!ac)h+='<p class="empty">Belum ada ukuran. Pilih Panjang atau Luas, lalu ketuk foto.</p>';
   $('list').innerHTML=h;
@@ -422,6 +496,21 @@ $('applyCal').addEventListener('click',function(){
   if(!(v>0)){toast('Isi panjang asli dengan angka lebih dari 0.');return}
   S.calib.real=v;S.calib.unit=$('unit').value;setMode('len');toast('Skala diterapkan. Sekarang ukur panjang atau luas.');
 });
+function num(id){return parseFloat(String($(id).value).replace(',','.'))}
+$('applyRect').addEventListener('click',function(){
+  var w=num('rectW'),h=num('rectH'),c=S.calib;
+  if(!(w>0&&h>0)){toast('Isi lebar dan panjang asli dengan angka lebih dari 0.');return}
+  c.rw=w;c.rh=h;c.unit=$('rectUnit').value;
+  if(!plane()){c.rw=c.rh=null;render();draw();toast('Empat titik belum membentuk segi empat. Seret sudutnya dulu.');return}
+  setMode('len');toast('Skala 4 sudut diterapkan. Kemiringan foto dikoreksi.');
+});
+$('swapSide').addEventListener('click',function(){S.calib.swap=!S.calib.swap;render();draw()});
+document.querySelectorAll('[data-pre]').forEach(function(b){b.addEventListener('click',function(){
+  var p=b.dataset.pre.split(',');$('rectW').value=p[0];$('rectH').value=p[1];$('rectUnit').value=p[2];
+})});
+document.querySelectorAll('#calibType button').forEach(function(b){b.addEventListener('click',function(){
+  if(b.dataset.ct===S.calib.type)return;S.calib=newCalib(b.dataset.ct,S.calib.unit);render();draw();
+})});
 $('finishArea').addEventListener('click',finishArea);
 $('zIn').addEventListener('click',function(){zoomAt(1.4,W/2,H/2)});
 $('zOut').addEventListener('click',function(){zoomAt(1/1.4,W/2,H/2)});
@@ -433,16 +522,16 @@ function ukurFile(){
   loadImg(f).then(function(im){
     var k=Math.min(1,4000/Math.max(im.naturalWidth,im.naturalHeight)),c=mk(im.naturalWidth*k,im.naturalHeight*k);
     c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-    S.img=c;S.iw=c.width;S.ih=c.height;S.calib={pts:[],real:null,unit:$('unit').value};S.items=[];
+    S.img=c;S.iw=c.width;S.ih=c.height;S.calib=newCalib(S.calib.type,S.calib.unit);S.items=[];
     $('badge').hidden=true;S.refit=true;resize();setMode('calib');toast('Foto dimuat. Ketuk dua ujung benda acuan.');
   },function(){toast('Foto tidak bisa dibuka. Coba foto lain.')});
 }
 $('uCam').addEventListener('change',ukurFile);$('uGal').addEventListener('change',ukurFile);
 function resultText(){
-  var t=['Foto Ukur'],ln=0,ac=0;if(scale())t.push('Acuan: '+nf(S.calib.real)+' '+S.calib.unit);
+  var t=['Foto Ukur'],ln=0,ac=0;if(calOK())t.push('Acuan: '+calibLabel()+(S.calib.type==='rect'?' (koreksi perspektif 4 sudut)':''));
   S.items.forEach(function(it){
-    if(it.type==='len'&&it.pts.length===2){ln++;t.push('Panjang '+ln+': '+lenStr(dist(it.pts[0],it.pts[1])))}
-    else if(it.type==='area'&&it.done){ac++;t.push('Luas '+ac+': '+areaStr(area(it.pts))+' (keliling '+lenStr(perim(it.pts))+')')}
+    if(it.type==='len'&&it.pts.length===2){ln++;t.push('Panjang '+ln+': '+lenStr(mLen(it.pts[0],it.pts[1])))}
+    else if(it.type==='area'&&it.done){ac++;var r=mPoly(it.pts);t.push('Luas '+ac+': '+areaStr(r.a)+' (keliling '+lenStr(r.p)+')')}
   });return t;
 }
 $('copyBtn').addEventListener('click',function(){
@@ -679,7 +768,7 @@ if(isNative&&P.App&&P.App.addListener){
     P.App.exitApp();
   });
 }
-window.FU={buildPdf:buildPdf,warp:warp,detectQuad:detectQuad,applyFilter:applyFilter,SC:SC,renderPages:renderPages,setTab:setTab,openEditor:openEditor};
+window.FU={S:S,homog:homog,plane:plane,mLen:mLen,mPoly:mPoly,render:render,draw:draw,setMode:setMode,buildPdf:buildPdf,warp:warp,detectQuad:detectQuad,applyFilter:applyFilter,SC:SC,renderPages:renderPages,setTab:setTab,openEditor:openEditor};
 loadSample();renderPages();setTab('ukur');setMode('len');resize();
 })();
 </script>
