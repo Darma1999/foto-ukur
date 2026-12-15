@@ -258,6 +258,7 @@ details.setup ol{margin:8px 0;padding-left:20px;font-size:12.5px;line-height:1.5
     <h2><span id="arCount">File tersimpan (0)</span></h2>
     <div class="list" id="arList"></div>
   </section>
+  <p class="tiny" id="appVer"></p>
   <p class="tiny">File disimpan di memori aplikasi (aman walau aplikasi ditutup) dan disalin ke folder Documents/ScanMeasure di HP. Kalau aplikasi di-uninstall, salinan di memori aplikasi ikut terhapus, jadi aktifkan backup Drive.</p>
 </main>
 
@@ -332,12 +333,15 @@ function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;
 function lsGet(k,d){try{var v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}}
 function lsSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
 function errMsg(e){
-  var m=String((e&&e.message)||e||'');
+  var m=String((e&&e.message)||e||'').trim(),why='';
   if(m==='cid')return'Web Client ID Google belum diisi';
-  if(/cancel/i.test(m))return'dibatalkan';
-  if(/Failed to fetch|NetworkError|network/i.test(m))return'tidak ada koneksi internet';
-  if(/DEVELOPER_ERROR|No credential|Failed to authorize|\b(10|16|28444)\b/i.test(m))return'akun Google belum bisa dipakai. Cek Client ID, package, dan SHA-1 di Google Cloud ('+m.slice(0,90)+')';
-  return m.slice(0,160)||'kesalahan tidak dikenal';
+  if(/28444|Developer console is not set up|DEVELOPER_ERROR|\[10\]/i.test(m))why='Konfigurasi Google Cloud belum cocok: cek client Android (package com.darma.fotoukur dan SHA-1), pastikan satu project dengan client Web, dan APK yang terpasang build 4 atau lebih baru.';
+  else if(/NoCredential|No credential|no viable/i.test(m))why='Tidak ada akun Google yang bisa dipakai. Tambahkan akun Google di Setelan HP, atau pastikan email ini terdaftar sebagai Test user.';
+  else if(/getAuthorizationResultFromIntent|Failed to authorize|access_denied|Izin Google Drive/i.test(m))why='Izin Google Drive tidak diberikan. Pastikan email ini terdaftar sebagai Test user dan Google Drive API sudah Enabled, lalu izinkan akses saat diminta.';
+  else if(/cancel/i.test(m))return'login dibatalkan';
+  else if(/Failed to fetch|NetworkError|network|Unable to resolve host/i.test(m))why='Tidak ada koneksi internet.';
+  else if(/Drive 403/i.test(m))why='Google Drive menolak akses. Pastikan Google Drive API sudah Enabled di project yang sama.';
+  return(why?why+' ':'')+(m?'[Detail: '+m.slice(0,300)+']':'');
 }
 function canvasBlob(c,type,q){return new Promise(function(res,rej){c.toBlob(function(b){if(!b){rej(new Error('Gambar gagal diproses'));return}b.arrayBuffer().then(function(ab){res(new Uint8Array(ab))},rej)},type,q)})}
 /* JPG/PDF tidak punya transparansi: latar putih dulu */
@@ -433,7 +437,8 @@ $('arList').addEventListener('click',async function(e){
 /* ---------- Google Drive: login Google + upload ke folder aplikasi (scope drive.file) ---------- */
 var SCOPE='https://www.googleapis.com/auth/drive.file',GAPI='https://www.googleapis.com/drive/v3/files',FOLDER_MIME='application/vnd.google-apps.folder';
 var DR={token:null,exp:0,folder:null,busy:false,upl:null,inited:null,run:Promise.resolve()},SL=P.SocialLogin;
-function gCid(){return lsGet('smc-gcid','')}
+var DEFAULT_CID='85272002735-si1ql8oqg4fd8r2ltj8rvi8hor1k559h.apps.googleusercontent.com';
+function gCid(){return lsGet('smc-gcid','')||DEFAULT_CID}
 function gUser(){try{return JSON.parse(lsGet('smc-guser','null'))}catch(e){return null}}
 function gAuto(){return lsGet('smc-gauto','1')==='1'}
 function drAvail(){return isNative&&!!SL}
@@ -1085,6 +1090,7 @@ if(isNative&&P.App&&P.App.addListener){
 window.FU={ST:ST,AR:AR,DR:DR,arAdd:arAdd,signFilter:signFilter,setFmt:setFmt,drBackup:drBackup,S:S,homog:homog,plane:plane,mLen:mLen,mPoly:mPoly,render:render,draw:draw,setMode:setMode,buildPdf:buildPdf,warp:warp,detectQuad:detectQuad,applyFilter:applyFilter,SC:SC,renderPages:renderPages,setTab:setTab,openEditor:openEditor};
 loadSample();renderPages();setFmt(FMT);renderDrive();setTab('scan');setMode('len');resize();
 arLoad().then(draftLoad);
+if(isNative&&P.App&&P.App.getInfo)P.App.getInfo().then(function(i){$('appVer').textContent='Versi aplikasi '+i.version+' (build '+i.build+')'}).catch(function(){});
 })();
 </script>
 </body>
