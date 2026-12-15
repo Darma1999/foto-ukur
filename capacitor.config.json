@@ -1,6 +1,6 @@
 {
   "appId": "com.darma.fotoukur",
-  "appName": "Foto Ukur",
+  "appName": "Scan and Measure Capture",
   "webDir": "www",
   "android": {
     "allowMixedContent": false
