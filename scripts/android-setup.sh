@@ -41,6 +41,7 @@ cat > "$MAIN" <<JAVA
 package $PKG;
 
 import android.content.Intent;
+import android.os.Bundle;
 import android.util.Log;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Plugin;
@@ -51,8 +52,15 @@ import ee.forgr.capacitor.social.login.SocialLoginPlugin;
 
 public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
     @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(DriveTokenPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+
+    @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == DriveTokenPlugin.REQ_CONSENT) { DriveTokenPlugin.onConsentResult(this, resultCode, data); return; }
         if (requestCode >= GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MIN && requestCode < GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MAX) {
             PluginHandle handle = getBridge().getPlugin("SocialLogin");
             if (handle == null) { Log.i("SMC", "SocialLogin handle null"); return; }
@@ -65,6 +73,87 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
     public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
 }
 JAVA
+
+# Token Drive diam-diam untuk akun yang sudah login (tanpa pemilih akun Credential Manager)
+cat > "$(dirname "$MAIN")/DriveTokenPlugin.java" <<JAVA
+package $PKG;
+
+import android.accounts.Account;
+import android.app.Activity;
+import android.content.Intent;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.Scope;
+import java.util.ArrayList;
+import java.util.List;
+
+@CapacitorPlugin(name = "DriveToken")
+public class DriveTokenPlugin extends Plugin {
+    public static final int REQ_CONSENT = 47321;
+    private static PluginCall pending;
+
+    @PluginMethod
+    public void get(PluginCall call) {
+        String email = call.getString("email");
+        if (email == null || email.isEmpty()) { call.reject("NO_EMAIL"); return; }
+        boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
+        List<Scope> scopes = new ArrayList<>();
+        try {
+            JSArray arr = call.getArray("scopes");
+            if (arr != null) for (Object o : arr.toList()) scopes.add(new Scope(String.valueOf(o)));
+        } catch (Exception e) { call.reject("BAD_SCOPES " + e.getMessage()); return; }
+        if (scopes.isEmpty()) scopes.add(new Scope("https://www.googleapis.com/auth/drive.file"));
+        AuthorizationRequest req = AuthorizationRequest.builder()
+            .setRequestedScopes(scopes)
+            .setAccount(new Account(email, "com.google"))
+            .build();
+        Activity act = getActivity();
+        Identity.getAuthorizationClient(act).authorize(req)
+            .addOnSuccessListener(res -> {
+                if (res.hasResolution()) {
+                    if (!interactive || res.getPendingIntent() == null) { call.reject("NEED_CONSENT"); return; }
+                    try {
+                        pending = call;
+                        act.startIntentSenderForResult(res.getPendingIntent().getIntentSender(), REQ_CONSENT, null, 0, 0, 0, null);
+                    } catch (Exception e) { pending = null; call.reject("CONSENT_UI " + e.getMessage()); }
+                    return;
+                }
+                done(call, res);
+            })
+            .addOnFailureListener(e -> call.reject("AUTH_FAIL " + e.getMessage()));
+    }
+
+    static void done(PluginCall call, AuthorizationResult res) {
+        String tok = res.getAccessToken();
+        if (tok == null || tok.isEmpty()) { call.reject("NO_TOKEN"); return; }
+        JSObject o = new JSObject();
+        o.put("accessToken", tok);
+        call.resolve(o);
+    }
+
+    public static void onConsentResult(Activity act, int resultCode, Intent data) {
+        PluginCall call = pending; pending = null;
+        if (call == null) return;
+        if (resultCode != Activity.RESULT_OK || data == null) { call.reject("CONSENT_CANCELLED"); return; }
+        try { done(call, Identity.getAuthorizationClient(act).getAuthorizationResultFromIntent(data)); }
+        catch (Exception e) { call.reject("CONSENT_FAIL " + e.getMessage()); }
+    }
+}
+JAVA
+
+grep -q "play-services-auth" android/app/build.gradle || cat >> android/app/build.gradle <<'GRADLE'
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-auth:21.3.0'
+}
+GRADLE
 
 # Tanda tangan tetap (SHA-1 sama tiap build: syarat login Google, dan APK baru bisa menimpa versi lama)
 if [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then

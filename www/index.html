@@ -445,10 +445,14 @@ function drAvail(){return isNative&&!!SL}
 function canAuto(){return gAuto()&&!!gUser()&&drAvail()&&!!gCid()}
 function setGStatus(t){$('gStatus').textContent=t||''}
 async function drInit(){var c=gCid();if(!c)throw new Error('cid');if(DR.inited!==c){await SL.initialize({google:{webClientId:c,mode:'online'}});DR.inited=c}}
-/* Sama seperti Catatan Keuangan: token disimpan di HP (±1 jam); bila habis, login diam-diam memakai
-   akun yang sudah pernah dipilih (tanpa layar pilih akun). getAuthorizationCode tidak dipakai karena
-   plugin melakukan logout saat token kedaluwarsa, sehingga pilih-akun-otomatis jadi mati. */
+/* Sekali login, seterusnya tanpa pilih akun: token Drive diminta langsung ke Google Play Services
+   untuk akun yang sudah tersimpan (plugin native DriveToken, AuthorizationClient + setAccount).
+   Jalur ini tidak lewat layar pemilih akun Credential Manager. Token disimpan di HP ±50 menit. */
 (function(){try{var tk=JSON.parse(lsGet('smc-tok','null')),u=gUser();if(tk&&u&&tk.m===u.email&&tk.e>Date.now()+6e4){DR.token=tk.t;DR.exp=tk.e}}catch(e){}})();
+function saveTok(tok,email){
+  DR.token=tok;DR.exp=Date.now()+50*6e4;
+  lsSet('smc-tok',JSON.stringify({t:tok,e:DR.exp,m:email}));
+}
 async function drLogin(interactive){
   await drInit();
   var o={scopes:[SCOPE]};
@@ -457,16 +461,27 @@ async function drLogin(interactive){
   if(!tok)throw new Error('Izin Google Drive tidak diberikan');
   var pf=res.profile||{},old=gUser(),email=pf.email||(old&&old.email)||'';
   if(old&&old.email&&email&&old.email!==email){lsSet('smc-gfolder',null);DR.folder=null}
-  DR.token=tok;DR.exp=Date.now()+50*6e4;
+  saveTok(tok,email);
   lsSet('smc-guser',JSON.stringify({email:email,name:pf.name||(old&&old.name)||email||'Akun Google'}));
-  lsSet('smc-tok',JSON.stringify({t:tok,e:DR.exp,m:email}));
   renderDrive();return tok;
+}
+/* Token diam-diam untuk akun tersimpan. interactive=true hanya memunculkan layar izin akun itu
+   (bila izin Drive dicabut), bukan pemilih akun. */
+async function drSilent(interactive){
+  var DT=P.DriveToken,u=gUser();
+  if(!DT||!u||!u.email)throw new Error('silent-na');
+  var r=await DT.get({email:u.email,scopes:[SCOPE],interactive:!!interactive});
+  if(!r||!r.accessToken)throw new Error('silent-empty');
+  saveTok(r.accessToken,u.email);return r.accessToken;
 }
 var tokenJanji=null;
 function drToken(){
   if(DR.token&&Date.now()<DR.exp)return Promise.resolve(DR.token);
   if(!tokenJanji){
-    tokenJanji=drLogin(false).catch(function(){return drLogin(true)})
+    tokenJanji=drSilent(false)
+      .catch(function(e){if(String(e&&e.message||e).indexOf('NEED_CONSENT')>=0)return drSilent(true);throw e})
+      .catch(function(){return drLogin(false)})
+      .catch(function(){return drLogin(true)})
       .finally(function(){tokenJanji=null});
   }
   return tokenJanji;
