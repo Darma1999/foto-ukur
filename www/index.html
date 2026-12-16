@@ -322,8 +322,9 @@ function lsSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage
 function errMsg(e){
   var m=String((e&&e.message)||e||'').trim(),why='';
   if(/belum-login/.test(m))return'Belum login Google. Ketuk Login Google di tab Arsip';
-  if(/CANCEL/i.test(m)&&!/reauth/i.test(m))return'Login dibatalkan';
-  if(/(^|\D)10:|DEVELOPER_ERROR|\[10\]|\[16\]|reauth/i.test(m))why='Google menolak aplikasi ini: di Google Cloud belum ada OAuth client jenis Android dengan package com.darma.fotoukur dan SHA-1 14:9C:CF:F6:BC:C9:88:8A:03:15:A8:97:7E:D5:DE:96:31:AD:F8:80 (atau email belum jadi Test user).';
+  if(/(^|\D)16:|CANCELLED/i.test(m)&&!/reauth/i.test(m))why='Layar Google tertutup tanpa izin. Kalau Anda tidak menekan batal, berarti Google Cloud belum mengenali aplikasi ini (cek OAuth client Android, Test user, dan Drive API).';
+  else if(/CANCEL/i.test(m)&&!/reauth/i.test(m))return'Login dibatalkan';
+  else if(/(^|\D)10:|DEVELOPER_ERROR|\[10\]|\[16\]|reauth/i.test(m))why='Google menolak aplikasi ini: di Google Cloud belum ada OAuth client jenis Android dengan package com.darma.fotoukur dan SHA-1 14:9C:CF:F6:BC:C9:88:8A:03:15:A8:97:7E:D5:DE:96:31:AD:F8:80 (atau email belum jadi Test user).';
   else if(/NEED_CONSENT/.test(m))why='Izin Google Drive perlu dikonfirmasi lagi. Ketuk "Backup yang belum".';
   else if(/access_denied|NO_TOKEN/i.test(m))why='Izin Google Drive tidak diberikan.';
   else if(/Failed to fetch|NetworkError|network|Unable to resolve host|(^|\D)7:/i.test(m))why='Tidak ada koneksi internet.';

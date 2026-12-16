@@ -131,9 +131,10 @@ public class DriveTokenPlugin extends Plugin {
     public static void onConsentResult(Activity act, int resultCode, Intent data) {
         PluginCall call = pending; pending = null;
         if (call == null) return;
-        if (resultCode != Activity.RESULT_OK || data == null) { call.reject("CONSENT_CANCELLED"); return; }
+        // Ambil status asli dari Google walau hasilnya "batal" (mis. 10 = aplikasi belum terdaftar)
+        if (data == null) { call.reject("CONSENT_CANCELLED rc=" + resultCode + " (tanpa data)"); return; }
         try { done(call, Identity.getAuthorizationClient(act).getAuthorizationResultFromIntent(data)); }
-        catch (Exception e) { call.reject("CONSENT_FAIL " + e.getMessage()); }
+        catch (Exception e) { call.reject("CONSENT_FAIL rc=" + resultCode + " " + e.getMessage()); }
     }
 }
 JAVA
