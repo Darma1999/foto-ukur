@@ -23,6 +23,6 @@ SHA-1: `14:9C:CF:F6:BC:C9:88:8A:03:15:A8:97:7E:D5:DE:96:31:AD:F8:80`
 1. Di console.cloud.google.com buat project, aktifkan **Google Drive API**.
 2. Atur **OAuth consent screen** (External) dan tambahkan email kamu sebagai test user.
 3. Buat **OAuth client ID** jenis **Android**: package `com.darma.fotoukur`, SHA-1 di atas.
-4. Buat **OAuth client ID** jenis **Web application**. Salin Client ID-nya ke aplikasi: tab Arsip → Pengaturan Google → Simpan, lalu Login Google.
+4. Tidak perlu Web Client ID: aplikasi login lewat Google Play Services. Di HP cukup ketuk **Login Google** sekali di tab Arsip.
 
 Aplikasi hanya meminta izin `drive.file`, jadi hanya bisa melihat file yang dibuatnya sendiri.

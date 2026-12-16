@@ -218,9 +218,6 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .acct span{display:block;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .sw{display:flex;align-items:center;gap:10px;margin:12px 0 4px;font-size:14px;font-weight:600;cursor:pointer}
 .sw input{width:20px;height:20px;accent-color:var(--accent);flex:none}
-details.setup{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
-details.setup summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted)}
-details.setup ol{margin:8px 0;padding-left:20px;font-size:12.5px;line-height:1.55;color:var(--muted)}
 .ar{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
 .ar .thumb{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none;background:#fff;border:1px solid var(--line)}
 .ar .t{flex:1;min-width:0}
@@ -243,16 +240,6 @@ details.setup ol{margin:8px 0;padding-left:20px;font-size:12.5px;line-height:1.5
     <label class="sw"><input type="checkbox" id="gAuto" checked>Backup otomatis setiap menyimpan</label>
     <div class="row" style="margin-top:8px"><button class="btn grow" id="gSync" type="button">Backup yang belum</button></div>
     <p class="tiny" id="gStatus" style="margin-top:8px"></p>
-    <details class="setup" id="gSetup">
-      <summary>Pengaturan Google (sekali saja)</summary>
-      <ol>
-        <li>Buka console.cloud.google.com, buat project, lalu aktifkan <b>Google Drive API</b>.</li>
-        <li>Atur <b>OAuth consent screen</b> (External), tambahkan email kamu sebagai test user.</li>
-        <li>Buat <b>OAuth client ID</b> jenis <b>Android</b>: package <code>com.darma.fotoukur</code>, SHA-1 <code style="overflow-wrap:anywhere;user-select:all">14:9C:CF:F6:BC:C9:88:8A:03:15:A8:97:7E:D5:DE:96:31:AD:F8:80</code></li>
-        <li>Buat <b>OAuth client ID</b> jenis <b>Web application</b>, lalu tempel Client ID-nya di bawah.</li>
-      </ol>
-      <div class="row"><input id="gCid" class="namefld" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" aria-label="Web Client ID Google"><button class="btn sm pri" id="gCidSave" type="button">Simpan</button></div>
-    </details>
   </section>
   <section class="card scan">
     <h2><span id="arCount">File tersimpan (0)</span></h2>
@@ -334,13 +321,13 @@ function lsGet(k,d){try{var v=localStorage.getItem(k);return v===null?d:v}catch(
 function lsSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
 function errMsg(e){
   var m=String((e&&e.message)||e||'').trim(),why='';
-  if(m==='cid')return'Web Client ID Google belum diisi';
-  if(/28444|Developer console is not set up|DEVELOPER_ERROR|\[10\]/i.test(m))why='Konfigurasi Google Cloud belum cocok: cek client Android (package com.darma.fotoukur dan SHA-1), pastikan satu project dengan client Web, dan APK yang terpasang build 4 atau lebih baru.';
-  else if(/NoCredential|No credential|no viable/i.test(m))why='Tidak ada akun Google yang bisa dipakai. Tambahkan akun Google di Setelan HP, atau pastikan email ini terdaftar sebagai Test user.';
-  else if(/getAuthorizationResultFromIntent|Failed to authorize|access_denied|Izin Google Drive/i.test(m))why='Izin Google Drive tidak diberikan. Pastikan email ini terdaftar sebagai Test user dan Google Drive API sudah Enabled, lalu izinkan akses saat diminta.';
-  else if(/cancel/i.test(m))return'login dibatalkan';
-  else if(/Failed to fetch|NetworkError|network|Unable to resolve host/i.test(m))why='Tidak ada koneksi internet.';
-  else if(/Drive 403/i.test(m))why='Google Drive menolak akses. Pastikan Google Drive API sudah Enabled di project yang sama.';
+  if(/belum-login/.test(m))return'Belum login Google. Ketuk Login Google di tab Arsip';
+  if(/CANCEL/i.test(m)&&!/reauth/i.test(m))return'Login dibatalkan';
+  if(/(^|\D)10:|DEVELOPER_ERROR|\[10\]|\[16\]|reauth/i.test(m))why='Google menolak aplikasi ini: di Google Cloud belum ada OAuth client jenis Android dengan package com.darma.fotoukur dan SHA-1 14:9C:CF:F6:BC:C9:88:8A:03:15:A8:97:7E:D5:DE:96:31:AD:F8:80 (atau email belum jadi Test user).';
+  else if(/NEED_CONSENT/.test(m))why='Izin Google Drive perlu dikonfirmasi lagi. Ketuk "Backup yang belum".';
+  else if(/access_denied|NO_TOKEN/i.test(m))why='Izin Google Drive tidak diberikan.';
+  else if(/Failed to fetch|NetworkError|network|Unable to resolve host|(^|\D)7:/i.test(m))why='Tidak ada koneksi internet.';
+  else if(/Drive 403/i.test(m))why='Google Drive menolak akses. Pastikan Google Drive API sudah Enabled di project Google Cloud.';
   return(why?why+' ':'')+(m?'[Detail: '+m.slice(0,300)+']':'');
 }
 function canvasBlob(c,type,q){return new Promise(function(res,rej){c.toBlob(function(b){if(!b){rej(new Error('Gambar gagal diproses'));return}b.arrayBuffer().then(function(ab){res(new Uint8Array(ab))},rej)},type,q)})}
@@ -436,42 +423,39 @@ $('arList').addEventListener('click',async function(e){
 
 /* ---------- Google Drive: login Google + upload ke folder aplikasi (scope drive.file) ---------- */
 var SCOPE='https://www.googleapis.com/auth/drive.file',GAPI='https://www.googleapis.com/drive/v3/files',FOLDER_MIME='application/vnd.google-apps.folder';
-var DR={token:null,exp:0,folder:null,busy:false,upl:null,inited:null,run:Promise.resolve()},SL=P.SocialLogin;
-var DEFAULT_CID='85272002735-si1ql8oqg4fd8r2ltj8rvi8hor1k559h.apps.googleusercontent.com';
-function gCid(){return lsGet('smc-gcid','')||DEFAULT_CID}
+var DR={token:null,exp:0,folder:null,busy:false,upl:null,ui:false,run:Promise.resolve()},DT=P.DriveToken;
+var SCOPES=[SCOPE,'https://www.googleapis.com/auth/userinfo.email','https://www.googleapis.com/auth/userinfo.profile'];
+lsSet('smc-gcid',null);
 function gUser(){try{return JSON.parse(lsGet('smc-guser','null'))}catch(e){return null}}
 function gAuto(){return lsGet('smc-gauto','1')==='1'}
-function drAvail(){return isNative&&!!SL}
-function canAuto(){return gAuto()&&!!gUser()&&drAvail()&&!!gCid()}
+function drAvail(){return isNative&&!!DT}
+function canAuto(){return gAuto()&&!!gUser()&&drAvail()}
 function setGStatus(t){$('gStatus').textContent=t||''}
-async function drInit(){var c=gCid();if(!c)throw new Error('cid');if(DR.inited!==c){await SL.initialize({google:{webClientId:c,mode:'online'}});DR.inited=c}}
-/* Sekali login, seterusnya tanpa pilih akun: token Drive diminta langsung ke Google Play Services
-   untuk akun yang sudah tersimpan (plugin native DriveToken, AuthorizationClient + setAccount).
-   Jalur ini tidak lewat layar pemilih akun Credential Manager. Token disimpan di HP ±50 menit. */
+/* Login lewat Google Play Services (AuthorizationClient), tanpa Web Client ID dan tanpa Credential Manager.
+   Login pertama: pilih akun + izin Drive (sekali). Seterusnya token diminta diam-diam untuk akun tersimpan.
+   Token disimpan di HP ±50 menit. */
 (function(){try{var tk=JSON.parse(lsGet('smc-tok','null')),u=gUser();if(tk&&u&&tk.m===u.email&&tk.e>Date.now()+6e4){DR.token=tk.t;DR.exp=tk.e}}catch(e){}})();
 function saveTok(tok,email){
   DR.token=tok;DR.exp=Date.now()+50*6e4;
   lsSet('smc-tok',JSON.stringify({t:tok,e:DR.exp,m:email}));
 }
-async function drLogin(interactive){
-  await drInit();
-  var o={scopes:[SCOPE]};
-  if(!interactive){o.style='bottom';o.filterByAuthorizedAccounts=true;o.autoSelectEnabled=true}
-  var r=await SL.login({provider:'google',options:o}),res=(r&&r.result)||r||{},tok=res.accessToken&&res.accessToken.token;
-  if(!tok)throw new Error('Izin Google Drive tidak diberikan');
-  var pf=res.profile||{},old=gUser(),email=pf.email||(old&&old.email)||'';
-  if(old&&old.email&&email&&old.email!==email){lsSet('smc-gfolder',null);DR.folder=null}
-  saveTok(tok,email);
-  lsSet('smc-guser',JSON.stringify({email:email,name:pf.name||(old&&old.name)||email||'Akun Google'}));
-  renderDrive();return tok;
+async function drLogin(){
+  var r=await DT.get({email:'',scopes:SCOPES,interactive:true});
+  if(!r||!r.accessToken)throw new Error('NO_TOKEN');
+  var tok=r.accessToken,email=r.email||'',name=r.name||'';
+  try{var i=await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+tok}})).json();email=i.email||email;name=i.name||''}catch(e){}
+  if(!email){try{var a=await (await fetch('https://www.googleapis.com/drive/v3/about?fields=user',{headers:{Authorization:'Bearer '+tok}})).json();email=a.user.emailAddress||'';name=name||a.user.displayName||''}catch(e){}}
+  var old=gUser();
+  if(!old||old.email!==email){lsSet('smc-gfolder',null);DR.folder=null}
+  lsSet('smc-guser',JSON.stringify({email:email,name:name||email||'Akun Google'}));
+  saveTok(tok,email);renderDrive();return tok;
 }
-/* Token diam-diam untuk akun tersimpan. interactive=true hanya memunculkan layar izin akun itu
-   (bila izin Drive dicabut), bukan pemilih akun. */
+/* interactive=true hanya memunculkan layar izin akun tersimpan, bukan pemilih akun */
 async function drSilent(interactive){
-  var DT=P.DriveToken,u=gUser();
-  if(!DT||!u||!u.email)throw new Error('silent-na');
-  var r=await DT.get({email:u.email,scopes:[SCOPE],interactive:!!interactive});
-  if(!r||!r.accessToken)throw new Error('silent-empty');
+  var u=gUser();
+  if(!DT||!u||!u.email)throw new Error('belum-login');
+  var r=await DT.get({email:u.email,scopes:SCOPES,interactive:!!interactive});
+  if(!r||!r.accessToken)throw new Error('NO_TOKEN');
   saveTok(r.accessToken,u.email);return r.accessToken;
 }
 var tokenJanji=null;
@@ -479,9 +463,7 @@ function drToken(){
   if(DR.token&&Date.now()<DR.exp)return Promise.resolve(DR.token);
   if(!tokenJanji){
     tokenJanji=drSilent(false)
-      .catch(function(e){if(String(e&&e.message||e).indexOf('NEED_CONSENT')>=0)return drSilent(true);throw e})
-      .catch(function(){return drLogin(false)})
-      .catch(function(){return drLogin(true)})
+      .catch(function(e){if(DR.ui&&/NEED_CONSENT/.test(String(e&&e.message||e)))return drSilent(true);throw e})
       .finally(function(){tokenJanji=null});
   }
   return tokenJanji;
@@ -518,13 +500,17 @@ function drBackup(list,quiet){
 async function drBackupNow(list,quiet){
   list=list.filter(function(x){return!x.drive&&AR.items.indexOf(x)>=0});if(!list.length)return 0;
   if(!drAvail()){if(!quiet)toast('Backup Drive hanya tersedia di aplikasi Android.');return 0}
-  if(!gCid()){if(!quiet){setTab('arsip');$('gSetup').open=true;toast('Isi Web Client ID Google dulu.')}return 0}
-  DR.busy=true;var ok=0,err=null;
+  if(!gUser()){
+    if(quiet)return 0;
+    setTab('arsip');setGStatus('Menunggu login Google…');
+    try{await drLogin()}catch(e){setGStatus('Login gagal: '+errMsg(e));return 0}
+  }
+  DR.busy=true;DR.ui=!quiet;var ok=0,err=null;
   for(var i=0;i<list.length;i++){
     DR.upl=list[i].id;renderArsip();setGStatus('Mengunggah '+list[i].name+'…');
     try{await drUpload(list[i]);ok++}catch(e){err=e;break}
   }
-  DR.upl=null;DR.busy=false;renderArsip();renderDrive();
+  DR.upl=null;DR.busy=false;DR.ui=false;renderArsip();renderDrive();
   setGStatus(err?'Backup gagal: '+errMsg(err)+'. File tetap aman di Arsip; coba lagi nanti.':ok+' file ter-backup ke Google Drive, folder "'+APP+'".');
   if(err&&!quiet)toast('Backup Drive gagal. Lihat keterangan di tab Arsip.');
   else if(ok&&!quiet)toast(ok+' file ter-backup ke Drive.');
@@ -537,20 +523,13 @@ function renderDrive(){
   if(u)av.textContent=(u.name||u.email||'G').trim().charAt(0).toUpperCase();else av.innerHTML=ICO.cloud;
   $('gLogin').textContent=u?'Keluar':'Login Google';$('gLogin').classList.toggle('pri',!u);$('gLogin').disabled=!drAvail();
   $('gAuto').checked=gAuto();
-  if(document.activeElement!==$('gCid'))$('gCid').value=gCid();
 }
 $('gLogin').addEventListener('click',async function(){
-  if(gUser()){try{await SL.logout({provider:'google'})}catch(e){}lsSet('smc-guser',null);dropToken();lsSet('smc-gfolder',null);DR.folder=null;renderDrive();setGStatus('Sudah keluar dari akun Google.');return}
-  if(!gCid()){$('gSetup').open=true;toast('Isi Web Client ID Google dulu (sekali saja).');$('gCid').focus();return}
+  if(gUser()){lsSet('smc-guser',null);dropToken();lsSet('smc-gfolder',null);DR.folder=null;renderDrive();setGStatus('Sudah keluar dari akun Google.');return}
   var btn=this;btn.disabled=true;setGStatus('Menunggu login Google…');
-  try{await drLogin(true);$('gSetup').open=false;setGStatus('Login berhasil.');toast('Login Google berhasil.');if(gAuto())drBackup(AR.items,true)}
+  try{await drLogin();setGStatus('Login berhasil.');toast('Login Google berhasil.');if(gAuto())drBackup(AR.items,true)}
   catch(e){setGStatus('Login gagal: '+errMsg(e))}
   btn.disabled=false;renderDrive();
-});
-$('gCidSave').addEventListener('click',function(){
-  var v=$('gCid').value.trim();
-  if(v&&!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)){toast('Client ID harus berakhiran .apps.googleusercontent.com');return}
-  lsSet('smc-gcid',v||null);DR.inited=null;renderDrive();toast(v?'Client ID disimpan. Sekarang ketuk Login Google.':'Client ID dihapus.');
 });
 $('gAuto').addEventListener('change',function(){lsSet('smc-gauto',this.checked?'1':'0')});
 $('gSync').addEventListener('click',function(){drBackup(AR.items,false)});

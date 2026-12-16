@@ -34,7 +34,7 @@ APPDIR=android/app/src/main
 # Android 10: izinkan simpan ke folder Documents publik
 sed -i 's/<application/<application android:requestLegacyExternalStorage="true"/' "$APPDIR/AndroidManifest.xml"
 
-# Login Google dengan izin Drive butuh MainActivity yang meneruskan hasil otorisasi ke plugin SocialLogin
+# Login Google + izin Drive lewat Google Play Services (plugin DriveToken di bawah)
 MAIN=$(find "$APPDIR/java" -name MainActivity.java | head -1)
 PKG=$(sed -n 's/^package \(.*\);/\1/p' "$MAIN")
 cat > "$MAIN" <<JAVA
@@ -42,15 +42,9 @@ package $PKG;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.util.Log;
 import com.getcapacitor.BridgeActivity;
-import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginHandle;
-import ee.forgr.capacitor.social.login.GoogleProvider;
-import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin;
-import ee.forgr.capacitor.social.login.SocialLoginPlugin;
 
-public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
+public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DriveTokenPlugin.class);
@@ -60,17 +54,8 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == DriveTokenPlugin.REQ_CONSENT) { DriveTokenPlugin.onConsentResult(this, resultCode, data); return; }
-        if (requestCode >= GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MIN && requestCode < GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MAX) {
-            PluginHandle handle = getBridge().getPlugin("SocialLogin");
-            if (handle == null) { Log.i("SMC", "SocialLogin handle null"); return; }
-            Plugin plugin = handle.getInstance();
-            if (plugin instanceof SocialLoginPlugin) ((SocialLoginPlugin) plugin).handleGoogleLoginIntent(requestCode, data);
-        }
+        if (requestCode == DriveTokenPlugin.REQ_CONSENT) DriveTokenPlugin.onConsentResult(this, resultCode, data);
     }
-
-    @Override
-    public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
 }
 JAVA
 
@@ -102,7 +87,6 @@ public class DriveTokenPlugin extends Plugin {
     @PluginMethod
     public void get(PluginCall call) {
         String email = call.getString("email");
-        if (email == null || email.isEmpty()) { call.reject("NO_EMAIL"); return; }
         boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
         List<Scope> scopes = new ArrayList<>();
         try {
@@ -110,11 +94,12 @@ public class DriveTokenPlugin extends Plugin {
             if (arr != null) for (Object o : arr.toList()) scopes.add(new Scope(String.valueOf(o)));
         } catch (Exception e) { call.reject("BAD_SCOPES " + e.getMessage()); return; }
         if (scopes.isEmpty()) scopes.add(new Scope("https://www.googleapis.com/auth/drive.file"));
-        AuthorizationRequest req = AuthorizationRequest.builder()
-            .setRequestedScopes(scopes)
-            .setAccount(new Account(email, "com.google"))
-            .build();
+        AuthorizationRequest.Builder rb = AuthorizationRequest.builder().setRequestedScopes(scopes);
+        // Tanpa email: Google menampilkan pilih akun + izin (login pertama). Dengan email: diam-diam.
+        if (email != null && !email.isEmpty()) rb.setAccount(new Account(email, "com.google"));
+        AuthorizationRequest req = rb.build();
         Activity act = getActivity();
+        try {
         Identity.getAuthorizationClient(act).authorize(req)
             .addOnSuccessListener(res -> {
                 if (res.hasResolution()) {
@@ -128,6 +113,7 @@ public class DriveTokenPlugin extends Plugin {
                 done(call, res);
             })
             .addOnFailureListener(e -> call.reject("AUTH_FAIL " + e.getMessage()));
+        } catch (Exception e) { call.reject("AUTH_FAIL " + e.getMessage()); }
     }
 
     static void done(PluginCall call, AuthorizationResult res) {
@@ -135,6 +121,10 @@ public class DriveTokenPlugin extends Plugin {
         if (tok == null || tok.isEmpty()) { call.reject("NO_TOKEN"); return; }
         JSObject o = new JSObject();
         o.put("accessToken", tok);
+        try {
+            com.google.android.gms.auth.api.signin.GoogleSignInAccount acc = res.toGoogleSignInAccount();
+            if (acc != null) { o.put("email", acc.getEmail()); o.put("name", acc.getDisplayName()); }
+        } catch (Throwable t) { }
         call.resolve(o);
     }
 
