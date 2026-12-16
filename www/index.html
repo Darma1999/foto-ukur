@@ -445,26 +445,38 @@ function drAvail(){return isNative&&!!SL}
 function canAuto(){return gAuto()&&!!gUser()&&drAvail()&&!!gCid()}
 function setGStatus(t){$('gStatus').textContent=t||''}
 async function drInit(){var c=gCid();if(!c)throw new Error('cid');if(DR.inited!==c){await SL.initialize({google:{webClientId:c,mode:'online'}});DR.inited=c}}
+/* Sama seperti Catatan Keuangan: token disimpan di HP (±1 jam); bila habis, login diam-diam memakai
+   akun yang sudah pernah dipilih (tanpa layar pilih akun). getAuthorizationCode tidak dipakai karena
+   plugin melakukan logout saat token kedaluwarsa, sehingga pilih-akun-otomatis jadi mati. */
+(function(){try{var tk=JSON.parse(lsGet('smc-tok','null')),u=gUser();if(tk&&u&&tk.m===u.email&&tk.e>Date.now()+6e4){DR.token=tk.t;DR.exp=tk.e}}catch(e){}})();
 async function drLogin(interactive){
   await drInit();
-  var o={scopes:[SCOPE]};if(!interactive){o.style='bottom';o.filterByAuthorizedAccounts=true;o.autoSelectEnabled=true}
-  var r=await SL.login({provider:'google',options:o}),res=(r&&r.result)||{},tok=res.accessToken&&res.accessToken.token;
+  var o={scopes:[SCOPE]};
+  if(!interactive){o.style='bottom';o.filterByAuthorizedAccounts=true;o.autoSelectEnabled=true}
+  var r=await SL.login({provider:'google',options:o}),res=(r&&r.result)||r||{},tok=res.accessToken&&res.accessToken.token;
   if(!tok)throw new Error('Izin Google Drive tidak diberikan');
+  var pf=res.profile||{},old=gUser(),email=pf.email||(old&&old.email)||'';
+  if(old&&old.email&&email&&old.email!==email){lsSet('smc-gfolder',null);DR.folder=null}
   DR.token=tok;DR.exp=Date.now()+50*6e4;
-  var pf=res.profile||{};lsSet('smc-guser',JSON.stringify({email:pf.email||'',name:pf.name||pf.email||'Akun Google'}));
+  lsSet('smc-guser',JSON.stringify({email:email,name:pf.name||(old&&old.name)||email||'Akun Google'}));
+  lsSet('smc-tok',JSON.stringify({t:tok,e:DR.exp,m:email}));
   renderDrive();return tok;
 }
-async function drToken(){
-  if(DR.token&&Date.now()<DR.exp)return DR.token;
-  await drInit();
-  try{var r=await SL.getAuthorizationCode({provider:'google'});if(r&&r.accessToken){DR.token=r.accessToken;DR.exp=Date.now()+10*6e4;return DR.token}}catch(e){}
-  try{return await drLogin(false)}catch(e){return await drLogin(true)}
+var tokenJanji=null;
+function drToken(){
+  if(DR.token&&Date.now()<DR.exp)return Promise.resolve(DR.token);
+  if(!tokenJanji){
+    tokenJanji=drLogin(false).catch(function(){return drLogin(true)})
+      .finally(function(){tokenJanji=null});
+  }
+  return tokenJanji;
 }
+function dropToken(){DR.token=null;DR.exp=0;lsSet('smc-tok',null)}
 async function gfetch(url,opt){
   opt=opt||{};
   for(var k=0;k<2;k++){
     var t=await drToken(),r=await fetch(url,{method:opt.method||'GET',body:opt.body,headers:Object.assign({Authorization:'Bearer '+t},opt.headers||{})});
-    if(r.status===401&&k===0){DR.token=null;DR.exp=0;continue}
+    if(r.status===401&&k===0){dropToken();continue}
     if(!r.ok){var m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('Drive '+r.status+(m?': '+m:''))}
     return r.json();
   }
@@ -513,7 +525,7 @@ function renderDrive(){
   if(document.activeElement!==$('gCid'))$('gCid').value=gCid();
 }
 $('gLogin').addEventListener('click',async function(){
-  if(gUser()){try{await SL.logout({provider:'google'})}catch(e){}lsSet('smc-guser',null);DR.token=null;DR.exp=0;DR.folder=null;renderDrive();setGStatus('Sudah keluar dari akun Google.');return}
+  if(gUser()){try{await SL.logout({provider:'google'})}catch(e){}lsSet('smc-guser',null);dropToken();lsSet('smc-gfolder',null);DR.folder=null;renderDrive();setGStatus('Sudah keluar dari akun Google.');return}
   if(!gCid()){$('gSetup').open=true;toast('Isi Web Client ID Google dulu (sekali saja).');$('gCid').focus();return}
   var btn=this;btn.disabled=true;setGStatus('Menunggu login Google…');
   try{await drLogin(true);$('gSetup').open=false;setGStatus('Login berhasil.');toast('Login Google berhasil.');if(gAuto())drBackup(AR.items,true)}
